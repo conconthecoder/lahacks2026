@@ -32,15 +32,14 @@ export default function Home() {
   const [uploadingAgentId, setUploadingAgentId] = useState<string | null>(null);
 
   useEffect(() => {
-    if (status === "loading") return;
-    const uid = session?.user?.id || getUserId();
-    setUserName(session?.user?.name || getUserName());
+    const uid = getUserId();
+    setUserName(getUserName());
     fetch(`/api/agents?user_id=${uid}`)
       .then((r) => r.json())
       .then((data) => setAgents(data.agents || []))
       .catch(console.error)
       .finally(() => setLoading(false));
-  }, [status, session]);
+  }, []);
 
   const hasOnboarded = agents.length > 0;
 

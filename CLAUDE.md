@@ -76,6 +76,19 @@ Next.js 16 app with App Router + Turbopack. MongoDB for persistence. No ORM abst
 - **World ID (Worldcoin)** — Human verification for agents
 - **MediaPipe** — Hand gesture detection (client-side)
 
+## Auth
+- NextAuth v5 with Auth0 provider (`src/lib/auth.ts`)
+- `AuthProvider` wraps app in `SessionProvider`
+- Sign in/out buttons in home page header
+- Agent data keyed to localStorage user ID (not auth session ID) for backwards compat
+- Auth0 callback: `/api/auth/callback/auth0`
+
+## Multiplayer
+- Room create/join/leave via `/api/rooms` (POST/GET/PATCH)
+- Room code generated server-side, 6-char alphanumeric
+- Session setup page has create room / join by code UI
+- Room members shown during active session via `RoomDots` component
+
 ## Env Vars Required
 ```
 MONGODB_URI=
@@ -87,6 +100,10 @@ NEXT_PUBLIC_WORLD_APP_ID=
 NEXT_PUBLIC_WLD_ACTION=
 NEXT_PUBLIC_WLD_RP_ID=
 WLD_RP_SIGNING_KEY=
+AUTH0_CLIENT_ID=
+AUTH0_CLIENT_SECRET=
+AUTH0_ISSUER=                  # https://dev-xxx.us.auth0.com
+AUTH_SECRET=                   # 64-char random hex for session cookie
 ```
 
 ## Style
