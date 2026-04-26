@@ -2,6 +2,7 @@
 import { useEffect, useState, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { useRouter } from "next/navigation";
+import { useSession, signIn, signOut } from "next-auth/react";
 import { getUserId, getUserName } from "@/lib/user";
 import { WhyExperience } from "@/components/WhyExperience";
 import { WorldIDVerify } from "@/components/WorldIDVerify";
@@ -19,6 +20,7 @@ interface AgentSummary {
 
 export default function Home() {
   const router = useRouter();
+  const { data: session, status } = useSession();
   const [agents, setAgents] = useState<AgentSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [userName, setUserName] = useState("anon");
@@ -30,14 +32,15 @@ export default function Home() {
   const [uploadingAgentId, setUploadingAgentId] = useState<string | null>(null);
 
   useEffect(() => {
-    const uid = getUserId();
-    setUserName(getUserName());
+    if (status === "loading") return;
+    const uid = session?.user?.id || getUserId();
+    setUserName(session?.user?.name || getUserName());
     fetch(`/api/agents?user_id=${uid}`)
       .then((r) => r.json())
       .then((data) => setAgents(data.agents || []))
       .catch(console.error)
       .finally(() => setLoading(false));
-  }, []);
+  }, [status, session]);
 
   const hasOnboarded = agents.length > 0;
 
@@ -138,9 +141,26 @@ export default function Home() {
         {/* header */}
         <header className="px-10 pt-8 flex items-center justify-between">
           <div className="font-serif italic text-stone-700 text-base">lockin.</div>
-          <a href="/about" className="text-[10px] uppercase tracking-[0.32em] text-stone-500 hover:text-amber-800 transition-colors">
-            about
-          </a>
+          <div className="flex items-center gap-5">
+            <a href="/about" className="text-[10px] uppercase tracking-[0.32em] text-stone-500 hover:text-amber-800 transition-colors">
+              about
+            </a>
+            {status === "authenticated" ? (
+              <button
+                onClick={() => signOut()}
+                className="text-[10px] uppercase tracking-[0.32em] text-stone-400 hover:text-amber-800 transition-colors cursor-pointer"
+              >
+                sign out
+              </button>
+            ) : status === "unauthenticated" ? (
+              <button
+                onClick={() => signIn("auth0")}
+                className="text-[10px] uppercase tracking-[0.32em] text-stone-500 hover:text-amber-800 transition-colors cursor-pointer"
+              >
+                sign in
+              </button>
+            ) : null}
+          </div>
         </header>
 
         <main className="flex-1 flex items-center justify-center px-10">

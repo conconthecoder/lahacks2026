@@ -118,6 +118,50 @@ export default function SessionPage() {
   // Dopamine roast when paused
   const [pauseRoast, setPauseRoast] = useState<string | null>(null);
 
+  // Multiplayer room
+  const [roomCode, setRoomCode] = useState("");
+  const [roomJoinCode, setRoomJoinCode] = useState("");
+  const [activeRoom, setActiveRoom] = useState<{ code: string; members: { user_id: string; display_name: string }[] } | null>(null);
+  const [roomError, setRoomError] = useState("");
+
+  const createRoom = async () => {
+    setRoomError("");
+    try {
+      const res = await fetch("/api/rooms", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ host_id: getUserId(), display_name: selectedAgent?.name || "host" }),
+      });
+      const data = await res.json();
+      if (data.room) setActiveRoom(data.room);
+    } catch { setRoomError("failed to create room"); }
+  };
+
+  const joinRoom = async () => {
+    setRoomError("");
+    if (!roomJoinCode.trim()) return;
+    try {
+      const res = await fetch("/api/rooms", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: roomJoinCode.trim().toUpperCase(), user_id: getUserId(), display_name: selectedAgent?.name || "guest", action: "join" }),
+      });
+      const data = await res.json();
+      if (data.error) { setRoomError(data.error); return; }
+      if (data.room) setActiveRoom(data.room);
+    } catch { setRoomError("failed to join room"); }
+  };
+
+  const leaveRoom = async () => {
+    if (!activeRoom) return;
+    await fetch("/api/rooms", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: activeRoom.code, user_id: getUserId(), action: "leave" }),
+    });
+    setActiveRoom(null);
+  };
+
   // Compute per-goal progress during session
   const goalProgress = useMemo(() => {
     const map: Record<number, { done: number; total: number }> = {};
@@ -849,6 +893,49 @@ export default function SessionPage() {
                   </div>
                 </motion.div>
 
+                {/* multiplayer room */}
+                <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.6 }} className="w-full">
+                  {activeRoom ? (
+                    <div className="border border-stone-200 rounded-lg px-4 py-3 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <p className="text-[10px] uppercase tracking-[0.3em] text-stone-500">room</p>
+                        <button onClick={leaveRoom} className="text-[9px] text-stone-400 hover:text-red-600 transition-colors cursor-pointer">leave</button>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <span className="font-mono text-amber-800 text-lg tracking-widest font-medium">{activeRoom.code}</span>
+                        <span className="text-[9px] text-stone-400">{activeRoom.members.length} member{activeRoom.members.length !== 1 ? "s" : ""}</span>
+                      </div>
+                      <div className="flex gap-2 flex-wrap">
+                        {activeRoom.members.map((m, i) => (
+                          <span key={i} className="text-[10px] bg-stone-100 text-stone-600 px-2 py-0.5 rounded-full">{m.display_name}</span>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      <p className="text-[10px] uppercase tracking-[0.3em] text-stone-500">multiplayer</p>
+                      <div className="flex gap-2">
+                        <button onClick={createRoom} className="flex-1 border border-stone-200 rounded-lg px-3 py-2 text-[10px] uppercase tracking-[0.2em] text-stone-500 hover:text-amber-800 hover:border-amber-700 transition-all cursor-pointer">
+                          create room
+                        </button>
+                        <div className="flex-1 flex gap-1">
+                          <input
+                            value={roomJoinCode}
+                            onChange={(e) => setRoomJoinCode(e.target.value.toUpperCase())}
+                            placeholder="CODE"
+                            className="flex-1 bg-transparent border border-stone-200 rounded-lg px-3 py-2 text-[10px] uppercase tracking-[0.2em] text-stone-600 placeholder-stone-300 focus:outline-none focus:border-amber-700 font-mono min-w-0"
+                            onKeyDown={(e) => e.key === "Enter" && joinRoom()}
+                          />
+                          <button onClick={joinRoom} className="border border-stone-200 rounded-lg px-3 py-2 text-[10px] uppercase tracking-[0.2em] text-stone-500 hover:text-amber-800 hover:border-amber-700 transition-all cursor-pointer">
+                            join
+                          </button>
+                        </div>
+                      </div>
+                      {roomError && <p className="text-[10px] text-red-600 font-serif italic">{roomError}</p>}
+                    </div>
+                  )}
+                </motion.div>
+
                 <motion.button
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: goalText || transcript ? 1 : 0.3, y: 0 }}
@@ -1158,6 +1245,20 @@ export default function SessionPage() {
                     </div>
                   )}
 
+                  {/* room members */}
+                  {activeRoom && (
+                    <div className="border border-stone-200 rounded-lg px-3 py-2">
+                      <p className="text-[9px] uppercase tracking-[0.3em] text-stone-400 mb-1.5">room · {activeRoom.code}</p>
+                      <RoomDots
+                        members={activeRoom.members.map((m) => ({
+                          initials: m.display_name.slice(0, 2).toUpperCase(),
+                          verified: false,
+                          progress: overallProgress,
+                        }))}
+                      />
+                    </div>
+                  )}
+
                   {/* expandable overall goal view */}
                   <button
                     onClick={() => setShowOptions((o) => !o)}
@@ -1227,37 +1328,65 @@ export default function SessionPage() {
                         </motion.button>
                       </motion.div>
                     ) : (
-                      <motion.div key="work" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="flex flex-col items-center gap-8 w-full relative">
-                        {/* current goal label + task count */}
+                      <motion.div key="work" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="flex flex-col items-center gap-6 w-full relative">
+                        {/* one-line task summary */}
+                        <AnimatePresence mode="wait">
+                          <motion.p
+                            key={activeTask}
+                            initial={{ opacity: 0, y: 8 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={{ opacity: 0, y: -8 }}
+                            transition={{ duration: 0.5 }}
+                            className="font-serif italic text-stone-900 text-[clamp(18px,3vw,28px)] leading-snug text-center max-w-md"
+                          >
+                            {activeTask}
+                          </motion.p>
+                        </AnimatePresence>
+
+                        {/* orb + agent stick figure */}
+                        <div className="flex items-center gap-6">
+                          {/* agent stick figure */}
+                          <div className="hidden sm:flex flex-col items-center">
+                            <div className="relative">
+                              {selectedAgent?.image ? (
+                                <img src={selectedAgent.image} alt={selectedAgent.name} className="size-14 rounded-full object-cover border border-stone-200" />
+                              ) : (
+                                <div className="size-14 rounded-full bg-stone-200 flex items-center justify-center">
+                                  <span className="font-serif italic text-stone-400 text-sm">{selectedAgent?.name?.slice(0, 2) || "AI"}</span>
+                                </div>
+                              )}
+                            </div>
+                            <svg width="14" height="28" viewBox="0 0 14 28" className="text-stone-300 mt-[-1px]">
+                              <line x1="7" y1="0" x2="7" y2="16" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                              <line x1="7" y1="6" x2="1" y2="12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                              <line x1="7" y1="6" x2="13" y2="12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                              <line x1="7" y1="16" x2="2" y2="26" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                              <line x1="7" y1="16" x2="12" y2="26" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                            </svg>
+                            <span className="font-serif italic text-stone-400 text-[9px] mt-0.5">{selectedAgent?.name}</span>
+                          </div>
+
+                          {/* orb */}
+                          <motion.button whileTap={{ scale: 0.97 }} onClick={() => setRunning((r) => !r)} className="cursor-pointer">
+                            <BreathingOrb progress={taskProgress} label={timeLabel} size={300} />
+                          </motion.button>
+                        </div>
+
+                        {/* view more — task details */}
                         {activeGoalName && (() => {
                           const gi = tasks[activeIdx]?.goalIdx ?? 0;
                           const gTasks = tasks.filter((t) => t.goalIdx === gi);
                           const dTasks = gTasks.filter((t) => t.status === "done").length;
                           return (
-                            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex items-center gap-3">
-                              <div className="size-2 rounded-full" style={{ backgroundColor: `hsl(${28 + gi * 30}, ${65 - gi * 5}%, ${42 + gi * 5}%)` }} />
-                              <span className="text-[10px] uppercase tracking-[0.4em] text-stone-400">{activeGoalName}</span>
-                              <span className="text-[9px] text-stone-400 tabular-nums">{dTasks}/{gTasks.length}</span>
-                            </motion.div>
+                            <div className="flex items-center gap-2 text-[9px] text-stone-400">
+                              <span className="uppercase tracking-[0.3em]">{activeGoalName}</span>
+                              <span>·</span>
+                              <span className="tabular-nums">{dTasks}/{gTasks.length} done</span>
+                              <span>·</span>
+                              <span className="tabular-nums">{timeLabel} left</span>
+                            </div>
                           );
                         })()}
-
-                        <AnimatePresence mode="wait">
-                          <motion.h2
-                            key={activeTask}
-                            initial={{ opacity: 0, y: 12, filter: "blur(8px)" }}
-                            animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-                            exit={{ opacity: 0, y: -12, filter: "blur(8px)" }}
-                            transition={{ duration: 0.7 }}
-                            className="font-serif italic text-stone-900 text-[clamp(28px,4vw,52px)] leading-none text-center"
-                          >
-                            {activeTask}
-                          </motion.h2>
-                        </AnimatePresence>
-
-                        <motion.button whileTap={{ scale: 0.97 }} onClick={() => setRunning((r) => !r)} className="cursor-pointer">
-                          <BreathingOrb progress={taskProgress} label={timeLabel} size={300} />
-                        </motion.button>
 
                         {/* FULL PAUSE TAKEOVER */}
                         <AnimatePresence>
